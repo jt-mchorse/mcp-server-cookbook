@@ -2991,3 +2991,24 @@ the cap error. At the default cap, the full 16.5M-character version now gets
 a short error, and the server keeps answering. Listings of ordinary schemas,
 including `pg_catalog`, are byte-for-byte the same as before. 8 new tests.
 PR #367.
+
+## 2026-12-01 — the four server lockfiles no longer pin runtime packages with known advisories (#368)
+
+Each TypeScript server's committed `package-lock.json` pinned runtime packages
+that have since had security advisories published, so cloning the repo and
+running `npm ci` installed them. On a clean copy of main, `npm audit
+--omit=dev` reported 10 vulnerabilities in each of the four servers (2
+critical), and plain `npm audit` reported 27. I ran `npm audit fix` without
+`--force` in each server and committed the four lockfiles; no `package.json`
+changed. Afterwards `npm audit --omit=dev` reports 0 in every server and
+`npm audit` reports 6. Those 6 are all under the test runner and need Vitest
+4, a major-version bump, which is filed as #369 for a decision. The MCP SDK
+moved from 1.29.0 to 1.32.2 inside its existing `^1.5.0` range. I checked that
+the protocol version each server negotiates is unchanged by sending
+`initialize` with six different requested versions to all four built servers
+on both trees: all 24 answers match. Lint, typecheck, tests and build pass in
+all four servers. One thing to know: on a Mac the filesystem-sandbox suite
+runs 320 cases where the recorded count is 307, because 13 cases only run on a
+case-insensitive macOS volume. That is true on main as well, and 307 is the
+number Linux CI measures. No new test, since the change is lockfile data.
+PR #370.
