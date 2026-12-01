@@ -3780,3 +3780,23 @@ context_for_next_session:
   - "ALL_THREE_TOOLS_ARE_NOW_BYTE_CAPPED;_A_NEW_TOOL_MUST_BE_TOO"
 followups: []
 ---
+
+---
+session: 2026-12-01T08:32Z
+issue: 368
+branch: session/2026-11-30-0825-issue-368
+focus: FOUR_SERVER_LOCKFILES_PINNED_RUNTIME_PACKAGES_WITH_PUBLISHED_ADVISORIES_NPM_AUDIT_FIX_WITHOUT_FORCE_CLEARS_EVERY_RUNTIME_ONE
+phase: shipped
+delta:
+  files_changed: 4
+  tests_added: 0
+  suite: "unchanged on macOS before -> after: filesystem-sandbox 320, github-gists 430, internal-tools-bridge 98, postgres-readonly 1133 passed; lint, typecheck, build exit 0 in all four; every tools/check-*.mjs exit 0; root tools tests 316 passed"
+decisions_made: []
+measured: "npm 11.8.0, Node 25.5, clean npm ci. Each of the four servers on origin/main 1f36a07: npm audit --omit=dev 10 (2 moderate, 6 high, 2 critical), npm audit 27 (11 moderate, 12 high, 4 critical); the issue recorded 9 and 26 the day before, the extra one is cross-spawn. After npm audit fix: --omit=dev 0, full 6 (3 moderate, 1 high, 2 critical), all under vitest 2.1.9. Root lockfile 0 in both modes. 66 changed lockfile entries per server, package.json unchanged. SDK 1.29.0 -> 1.32.2; protocol constants identical; initialize over stdio with 6 requested versions against 4 built servers gave 24 identical answers before and after. All resolved URLs on registry.npmjs.org. No new test and no revert probe (lockfile data). PR #370."
+context_for_next_session:
+  - "LOCAL_macOS_RUN_OF_check-test-count_FOR_filesystem-sandbox_SAYS_320_VS_RECORDED_307_ON_UNMODIFIED_MAIN_TOO;_13_CASES_IN_sandbox-case-fold.test.ts_RUN_ONLY_ON_A_CASE_INSENSITIVE_DARWIN_VOLUME;_307_IS_THE_LINUX_CI_NUMBER;_DO_NOT_EDIT_THE_COUNT_FROM_A_MAC"
+  - "REMAINING_6_DEV_ONLY_FINDINGS_PER_SERVER_ALL_NEED_vitest_4_(DECLARED_^2.1.0);_THAT_IS_#369_AND_IS_A_MAINTAINER_DECISION"
+  - "NO_DEPENDABOT_CONFIG_EXISTS;_ADVISORY_DATA_MOVES_DAILY_SO_RE_MEASURE_BEFORE_QUOTING_A_COUNT"
+  - "TRANSITIVE_MAJORS_PICKED_BY_NPM_INSIDE_PARENT_RANGES:_@hono/node-server_1_TO_2_UNDER_THE_SDK,_minimatch_10_TO_11_UNDER_typescript-eslint"
+followups: ["#369"]
+---
