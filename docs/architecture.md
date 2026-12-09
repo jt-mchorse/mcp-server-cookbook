@@ -326,5 +326,8 @@ hung. `_serve` now hands `stdio_server` a filter over stdin. A line the SDK
 would reject, but that `json.loads` reads as a request with an id, is answered
 with a JSON-RPC error (`-32602` for a lone surrogate, `-32600` otherwise). The
 answer goes through the SDK's own write stream, so it can't interleave with
-another response. Every other line reaches the SDK unchanged.
+another response. Every other line reaches the SDK unchanged. The filter
+does not report end of input until every such answer has been handed to the
+write stream: the SDK closes that stream when input ends, and an answer still
+waiting then was lost and the server exited 1 (#371).
 

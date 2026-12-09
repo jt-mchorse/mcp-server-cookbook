@@ -370,12 +370,21 @@ def _undeliverable_request(line: str) -> tuple[str | int, int, str] | None:
     )
 
 
-async def _answer_undeliverable(lines: Any, answers: Any) -> Any:
+async def _answer_undeliverable(lines: Any, answers: Any, forwarded: Any = None) -> Any:
     """Yield `lines` to the SDK, diverting each undeliverable request to `answers`.
 
     `answers` is the send side of a stream that `_serve` forwards into the SDK's
     own write stream, so an answer reaches stdout through the same writer as
     every other response and can never interleave with one mid-line.
+
+    `forwarded` is the event `_forward_answers` sets once it has handed every
+    answer on. When it is given, this generator does not finish until it is
+    set (#371). The generator finishing is how the SDK learns that input has
+    ended, and the SDK session closes its write stream when it does. An answer
+    still waiting to be sent at that moment was withdrawn with
+    ``ClosedResourceError``: the request went unanswered and the server exited
+    1 with a traceback. It happened whenever the stdout writer was still busy
+    with an earlier reply when input ended.
     """
     from mcp import types
     from mcp.shared.message import SessionMessage
@@ -391,6 +400,39 @@ async def _answer_undeliverable(lines: Any, answers: Any) -> Any:
                 jsonrpc="2.0", id=request_id, error=types.ErrorData(code=code, message=message)
             )
             await answers.send(SessionMessage(types.JSONRPCMessage(error)))
+    # `answers` is closed now, which is what lets the forwarder finish.
+    if forwarded is not None:
+        await forwarded.wait()
+
+
+async def _forward_answers(answers: Any, write: Any, forwarded: Any) -> None:
+    """Send each diverted answer into the SDK's write stream, then set `forwarded`.
+
+    Ends when `_answer_undeliverable` closes the other side of `answers` at end
+    of input. `forwarded` is set however this ends, so the filter waiting on it
+    is always released.
+
+    A write stream that is already closed (the session has shut down) or broken
+    (the stdout writer has gone) has nowhere to put an answer. That is not an
+    error here: raising took the whole server down (#371). The answers that
+    follow are still received and dropped, because closing this side early
+    would make the filter's next ``answers.send`` raise inside the SDK's stdin
+    reader instead.
+    """
+    import anyio
+
+    deliverable = True
+    try:
+        async with answers:
+            async for answer in answers:
+                if not deliverable:
+                    continue
+                try:
+                    await write.send(answer)
+                except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+                    deliverable = False
+    finally:
+        forwarded.set()
 
 
 async def _serve(deps: ToolDeps) -> None:
@@ -406,17 +448,14 @@ async def _serve(deps: ToolDeps) -> None:
     # answer instead of a hang.
     stdin = anyio.wrap_file(TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace"))
     answers_send, answers_recv = anyio.create_memory_object_stream(math.inf)
+    forwarded = anyio.Event()
 
-    async def forward_answers(write: Any) -> None:
-        async with answers_recv:
-            async for answer in answers_recv:
-                await write.send(answer)
-
-    filtered = _answer_undeliverable(stdin, answers_send)
+    filtered = _answer_undeliverable(stdin, answers_send, forwarded)
     async with stdio_server(stdin=filtered) as (read, write), anyio.create_task_group() as tg:
-        # Ends when the filter closes `answers_send` at end of input, so an
-        # answer to the very last line is still written before shutdown.
-        tg.start_soon(forward_answers, write)
+        # The filter holds end of input back until this task has sent every
+        # answer, so an answer to the very last line is written before the SDK
+        # closes `write`.
+        tg.start_soon(_forward_answers, answers_recv, write, forwarded)
         await server.run(read, write, server.create_initialization_options())
 
 
