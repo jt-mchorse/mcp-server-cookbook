@@ -57,8 +57,45 @@ def _read(request_id: int, path: str) -> str:
     )
 
 
+_RUN_MAIN = "import sys; from filesystem_sandbox.server import main; sys.exit(main())"
+
+# The same entry point behind a stdout whose every write takes `{delay}` s, the
+# way a pipe to a busy client does. The SDK's stdout writer takes one message
+# at a time and hands each write to a thread, so while one reply is being
+# written the next message waits to be sent. That wait is the window #371 is
+# about, and a slow stdout holds it open for as long as the test needs.
+_RUN_MAIN_SLOW_STDOUT = """
+import io, os, sys, time
+
+
+class SlowStdout(io.RawIOBase):
+    def writable(self):
+        return True
+
+    def write(self, data):
+        time.sleep({delay})
+        return os.write(1, data)
+
+
+class Stdout:
+    buffer = SlowStdout()
+
+    def flush(self):
+        pass
+
+
+sys.stdout = Stdout()
+from filesystem_sandbox.server import main
+
+sys.exit(main())
+"""
+
+
 def _session(
-    tmp_path: Path, *lines: str, before_eof: frozenset[object] = frozenset()
+    tmp_path: Path,
+    *lines: str,
+    before_eof: frozenset[object] = frozenset(),
+    slow_stdout: float = 0.0,
 ) -> dict[object, dict]:
     """Send `lines` over a real stdio session, close stdin, return replies by id.
 
@@ -73,6 +110,9 @@ def _session(
     A session that closed right away lost id 5 in 7 of 20 runs. An
     undeliverable request on the last line is the exception: #214 answers it
     whatever the timing, and the tests that pin that pass no `before_eof`.
+
+    `slow_stdout` makes every write to the server's stdout take that many
+    seconds; see `_RUN_MAIN_SLOW_STDOUT`.
     """
     pytest.importorskip("mcp")
     env = {**os.environ, "MCP_FS_SANDBOX_ALLOWLIST": str(tmp_path)}
@@ -80,7 +120,7 @@ def _session(
         [
             sys.executable,
             "-c",
-            "import sys; from filesystem_sandbox.server import main; sys.exit(main())",
+            _RUN_MAIN_SLOW_STDOUT.format(delay=slow_stdout) if slow_stdout else _RUN_MAIN,
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -141,6 +181,136 @@ def test_an_undeliverable_request_on_the_last_line_is_still_answered(tmp_path: P
     # server shuts down, not dropped with the rest of the task group.
     replies = _session(tmp_path, json.dumps(_INIT), json.dumps(_INITIALIZED), _LONE_SURROGATE_READ)
     assert replies[4]["error"]["code"] == -32602
+
+
+def _lone_surrogate_read(request_id: int) -> str:
+    return _LONE_SURROGATE_READ.replace('"id":4', f'"id":{request_id}')
+
+
+def test_last_line_answers_are_written_when_the_stdout_writer_is_busy_at_end_of_input(
+    tmp_path: Path,
+) -> None:
+    # The losing order of #371, forced. Three undeliverable requests end the
+    # input and each stdout write takes 0.1 s, so when input ends the writer is
+    # busy with one reply and at least one answer is still waiting to be sent.
+    # On main the SDK session closed its write stream at that moment: the
+    # waiting answer was withdrawn with `ClosedResourceError`, ids were left
+    # unanswered and the server exited 1. Without the slow stdout that order
+    # came up in 5 of 600 sessions, which is how CI went red on an unrelated
+    # commit.
+    replies = _session(
+        tmp_path,
+        json.dumps(_INIT),
+        json.dumps(_INITIALIZED),
+        _lone_surrogate_read(4),
+        _lone_surrogate_read(5),
+        _lone_surrogate_read(6),
+        slow_stdout=0.1,
+    )
+    assert sorted(replies) == [1, 4, 5, 6]
+    assert [replies[i]["error"]["code"] for i in (4, 5, 6)] == [-32602] * 3
+
+
+def test_a_slow_stdout_alone_does_not_lose_a_reply(tmp_path: Path) -> None:
+    # Control for the test above: the same slow stdout with the client waiting
+    # for its answers before it closes stdin. This passed before #371 too, so a
+    # failure above is about end of input, not about the slow writer.
+    replies = _session(
+        tmp_path,
+        json.dumps(_INIT),
+        json.dumps(_INITIALIZED),
+        _lone_surrogate_read(4),
+        _lone_surrogate_read(5),
+        before_eof=frozenset({4, 5}),
+        slow_stdout=0.1,
+    )
+    assert sorted(replies) == [1, 4, 5]
+
+
+def test_the_filter_does_not_report_end_of_input_before_the_answers_are_forwarded() -> None:
+    # The ordering itself, without a process: the receiver below stands in for
+    # the SDK's stdout writer and does not take anything until the test lets
+    # it. The filter must still be running (end of input not yet reported)
+    # while the answer is unsent, and finish once it has been taken.
+    pytest.importorskip("mcp")
+    from filesystem_sandbox.server import _forward_answers
+
+    async def run() -> tuple[bool, list[object]]:
+        import math
+
+        import anyio
+
+        answers_send, answers_recv = anyio.create_memory_object_stream(math.inf)
+        write, written = anyio.create_memory_object_stream(0)
+        forwarded = anyio.Event()
+        finished = anyio.Event()
+
+        async def lines():
+            yield _LONE_SURROGATE_READ
+
+        async def read_all() -> None:
+            async for _ in _answer_undeliverable(lines(), answers_send, forwarded):
+                pass
+            finished.set()
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(read_all)
+            tg.start_soon(_forward_answers, answers_recv, write, forwarded)
+            # Long enough for the filter to read its one line, reach end of
+            # input and for the forwarder to block on the send.
+            await anyio.sleep(0.2)
+            finished_early = finished.is_set()
+            taken = [await written.receive()]
+            with anyio.fail_after(5):
+                await finished.wait()
+        return finished_early, taken
+
+    finished_early, taken = asyncio.run(run())
+    assert finished_early is False
+    assert [m.message.root.id for m in taken] == [4]
+
+
+@pytest.mark.parametrize("how", ["closed", "broken"])
+def test_an_answer_with_nowhere_to_go_is_dropped_without_raising(how: str) -> None:
+    # "closed": the SDK session has already closed its write stream.
+    # "broken": the stdout writer on the other side has gone.
+    # Either way there is nowhere to write the answer. That used to raise out
+    # of the forwarder and take the server down with a traceback (#371).
+    #
+    # The forwarder must also keep receiving afterwards. The second answer is
+    # sent once the first has failed: if the forwarder had closed its side by
+    # then, that send would raise `BrokenResourceError`, and in the server the
+    # sender is the filter running inside the SDK's stdin reader.
+    pytest.importorskip("mcp")
+    from filesystem_sandbox.server import _forward_answers
+
+    async def run() -> bool:
+        import math
+
+        import anyio
+        from anyio.lowlevel import checkpoint
+
+        answers_send, answers_recv = anyio.create_memory_object_stream(math.inf)
+        write, written = anyio.create_memory_object_stream(0)
+        if how == "closed":
+            write.close()
+        else:
+            written.close()
+        forwarded = anyio.Event()
+        with anyio.fail_after(5):
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(_forward_answers, answers_recv, write, forwarded)
+                await answers_send.send("an answer")
+                # Until the forwarder has tried the first answer and is
+                # waiting for the next one.
+                while answers_send.statistics().tasks_waiting_receive == 0:
+                    await checkpoint()
+                assert not forwarded.is_set()
+                await answers_send.send("another")
+                answers_send.close()
+        return forwarded.is_set()
+
+    assert asyncio.run(run()) is True
 
 
 def test_a_request_the_sdk_rejects_for_another_reason_is_answered_too(tmp_path: Path) -> None:
