@@ -3012,3 +3012,23 @@ runs 320 cases where the recorded count is 307, because 13 cases only run on a
 case-insensitive macOS volume. That is true on main as well, and 307 is the
 number Linux CI measures. No new test, since the change is lockfile data.
 PR #370.
+
+## 2026-12-09 — the Python filesystem server no longer drops the answer to a rejected last request (#371)
+
+CI on `main` went red on a commit that changed no Python. The failing test
+was not merely flaky: the Python filesystem-sandbox server had a race. When a
+request the SDK refuses to parse (for example one containing a lone surrogate
+escape) is among the last lines of input, the server writes the error answer
+from a separate task. The server told the SDK that input had ended as soon as
+stdin ended, the SDK then closed its output stream, and an answer that had not
+been sent yet was lost; the server exited 1 with a traceback. The input filter
+now waits until every such answer has been handed over before it reports end
+of input, and a closed output stream can no longer crash the forwarding task.
+Measured with the SDK version CI installs (mcp 1.30.0): sending the test's
+three lines and closing stdin at once failed in 1 of 600 sessions on Python
+3.11 and 4 of 600 on 3.12 before the change, and in 0 of 600 on each after it.
+With twenty such requests at the end of input, the old code failed in 200 of
+200 sessions and the new code answers all of them in order. The TypeScript
+port does not have this problem; 600 sessions against the built server all
+answered. Five new tests, including one that forces the losing order with a
+deliberately slow stdout; it fails every time against the old code. PR #372.

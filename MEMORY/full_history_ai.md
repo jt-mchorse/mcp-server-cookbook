@@ -3800,3 +3800,25 @@ context_for_next_session:
   - "TRANSITIVE_MAJORS_PICKED_BY_NPM_INSIDE_PARENT_RANGES:_@hono/node-server_1_TO_2_UNDER_THE_SDK,_minimatch_10_TO_11_UNDER_typescript-eslint"
 followups: ["#369"]
 ---
+
+---
+session: 2026-12-09T08:31Z
+issue: 371
+branch: session/2026-12-07-0817-issue-371
+focus: MAIN_RED_IN_CI_FS_SANDBOX_PY_REPORTED_END_OF_INPUT_BEFORE_ITS_FORWARDER_HAD_SENT_THE_LAST_ANSWERS_SO_THE_SDK_CLOSED_THE_WRITE_STREAM_UNDER_THEM
+phase: shipped
+delta:
+  files_changed: 6
+  tests_added: 5
+  suite: "filesystem-sandbox-py on macOS 381 passed 1 skipped -> 386 passed 1 skipped (3.11 and 3.12, after commit); ruff check, ruff format --check, every tools/check-*.mjs and node --test tools/*.test.mjs exit 0; recorded Linux count 368 -> 373"
+decisions_made: []
+measured: "macOS, mcp 1.30.0, anyio 4.16.0 (what the red CI job installed and pip still resolves). Three-line session then EOF, 600 per interpreter: origin/main 9ff986f exit 1 with id 4 unanswered and ClosedResourceError 1/600 on 3.11.14 and 4/600 on 3.12.12; branch 0/600 on both. Twenty undeliverable last lines, 200 sessions on 3.11: main 200/200 exit 1 with 11-13 of 21 replies; branch 200/200 exit 0 with 21 replies in order. TS port (Node 25.5, built dist): 300 sessions with one such last line and 300 with twenty, all exit 0 and fully answered. Revert probe on the 5 new cases: full revert 4 red / 1 green control (forced-order case red 10/10 repeats); filter wait removed 2 red; forwarder re-raises 2 red; forwarder returns at first failed send 2 red. PR #372."
+context_for_next_session:
+  - "_answer_undeliverable_TAKES_A_forwarded_EVENT_AND_WAITS_ON_IT_AFTER_ITS_INPUT_ENDS;_forward_answers_IS_NOW_MODULE_LEVEL__forward_answers_AND_SETS_THE_EVENT_IN_A_finally"
+  - "THE_SDK_SESSION_CLOSES_ITS_WRITE_STREAM_WHEN_THE_READ_STREAM_ENDS;_ANYTHING_THAT_WRITES_FROM_OUTSIDE_THE_SESSION_MUST_FINISH_BEFORE_THE_STDIN_ITERATOR_DOES"
+  - "_forward_answers_KEEPS_RECEIVING_AFTER_A_FAILED_SEND;_CLOSING_ITS_SIDE_EARLY_WOULD_MAKE_THE_FILTERS_answers.send_RAISE_INSIDE_THE_SDK_STDIN_READER"
+  - "A_SLOW_STDOUT_(_RUN_MAIN_SLOW_STDOUT_IN_THE_TEST_FILE)_HOLDS_THE_RACE_WINDOW_OPEN;_USE_IT_FOR_ANY_FUTURE_END_OF_INPUT_ORDERING_TEST"
+  - "CLIENT_CLOSING_THE_SERVERS_STDOUT_FIRST_STILL_EXITS_120_WITH_BrokenPipeError_FROM_THE_SDKS_OWN_STDOUT_WRITER_ON_MAIN_AND_BRANCH;_NOT_CHANGED_HERE"
+  - "THE_LINUX_COUNT_373_IS_368_PLUS_5_AND_IS_CONFIRMED_ONLY_BY_THE_CI_COUNT_CHECK;_macOS_RUNS_13_MORE_CASES_AND_SKIPS_1"
+followups: []
+---
