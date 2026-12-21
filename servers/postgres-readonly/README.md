@@ -140,6 +140,15 @@ found `pg_sleep_for`/`pg_sleep_until`, `pg_log_standby_snapshot` (writes WAL),
 `pg_hba_file_rules`, `pg_ident_file_mappings`, `pg_show_all_file_settings` and
 `pg_current_logfile`. All of them are now refused.
 
+A second test does the same for every `VOLATILE` function a contrib extension
+installs (#331). `pg_walinspect`'s readers (`pg_get_wal_block_info`,
+`pg_get_wal_record_info`, `pg_get_wal_records_info`, `pg_get_wal_stats`, and
+PostgreSQL 15's two `_till_end_of_wal` variants) are refused: WAL is
+cluster-wide, so a session connected to one database could read rows written
+in another (#333). The core state readers `pg_get_wal_replay_pause_state`,
+`pg_get_wal_resource_managers` and `pg_get_wal_summarizer_state` return no WAL
+contents and stay allowed.
+
 The other direction is the database dropping the server's connection
 mid-query: an administrator's `pg_terminate_backend`, a restart, a backend
 that dies, a network reset. The call returns an `isError` naming the drop,

@@ -3032,3 +3032,29 @@ With twenty such requests at the end of input, the old code failed in 200 of
 port does not have this problem; 600 sessions against the built server all
 answered. Five new tests, including one that forces the losing order with a
 deliberately slow stdout; it fails every time against the old code. PR #372.
+
+## 2026-12-21 — the read-only Postgres server refuses pg_walinspect (#333)
+
+The SQL guard allowed `pg_walinspect`'s four functions. WAL is shared by
+every database in a cluster, so a session connected to one database could
+read rows written in another. Measured on a throwaway PostgreSQL 18.0
+cluster: after a row was inserted in a second database, a query on
+`pg_get_wal_block_info(...).block_data` run through the server's own
+`runSelect` from the `postgres` database found it. The guard now refuses
+that query.
+
+The issue proposed four whole-word entries. The fix uses three narrow name
+prefixes instead (`PG_GET_WAL_RECORD`, `PG_GET_WAL_STATS`,
+`PG_GET_WAL_BLOCK_INFO`), because PostgreSQL 15's version of the extension
+has two more functions, `pg_get_wal_records_info_till_end_of_wal` and
+`pg_get_wal_stats_till_end_of_wal`, and a whole-word entry does not match a
+longer name. A single `PG_GET_WAL_` prefix would have been too broad: it
+refuses three core functions that only report replay or summarizer state.
+Those stay allowed and a test pins that.
+
+Sixteen new test cases; the contrib lock no longer allowlists the four
+names. With the guard restored from main, 11 tests fail and the 9 controls
+pass. The suite is 1149 passed. Not verified: the two PostgreSQL 15 names
+were taken from the documentation, not run on a PostgreSQL 15 server. Left
+alone: `pg_available_wal_summaries` and `pg_wal_summary_contents`, which
+list changed blocks across the cluster but return no row data. PR #373.

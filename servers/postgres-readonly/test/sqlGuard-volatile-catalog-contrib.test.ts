@@ -166,10 +166,6 @@ const ALLOWED: Array<[string, string[]]> = [
     "xml2 turns off libxslt file and network access (measured: document() on a readable server XML file logs 'Local file read ... refused')",
     ["xslt_process"],
   ],
-  [
-    "pg_walinspect reads the cluster's WAL, including other databases' rows; whether to refuse it is #333",
-    ["pg_get_wal_block_info", "pg_get_wal_record_info", "pg_get_wal_records_info", "pg_get_wal_stats"],
-  ],
 ];
 
 const allowedBy = (name: string) => ALLOWED.find(([, names]) => names.includes(name))?.[0];
