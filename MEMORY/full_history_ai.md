@@ -3822,3 +3822,24 @@ context_for_next_session:
   - "THE_LINUX_COUNT_373_IS_368_PLUS_5_AND_IS_CONFIRMED_ONLY_BY_THE_CI_COUNT_CHECK;_macOS_RUNS_13_MORE_CASES_AND_SKIPS_1"
 followups: []
 ---
+
+---
+session: 2026-12-21T08:21Z
+issue: 333
+branch: session/2026-12-21-0818-issue-333
+focus: SQL_GUARD_ALLOWED_PG_WALINSPECT_SO_A_SESSION_READ_ANOTHER_DATABASES_ROWS_FROM_CLUSTER_WIDE_WAL_NOW_REFUSED_BY_THREE_NARROW_PREFIXES
+phase: shipped
+delta:
+  files_changed: 6
+  tests_added: 16
+  suite: "postgres-readonly 1133 -> 1149 passed (Node 25.5, macOS); lint, typecheck, build exit 0; every tools/check-*.mjs and node --test tools exit 0"
+decisions_made: []
+measured: "throwaway PostgreSQL 18.0 cluster, pg_walinspect 1.1, superuser connected to postgres, a row inserted in a second database: the block_data filter query through runSelect returned count 1 with origin/main 44fd6b7's guard and 'forbidden function family: PG_GET_WAL_BLOCK_INFO*' on the branch. Revert of src/sqlGuard.ts: 11 red (7 new file, 4 contrib lock), 9 new cases green as controls. A single PG_GET_WAL_ prefix instead: the 3 core-reader controls red."
+context_for_next_session:
+  - "PREFIXES_NOT_WHOLE_WORDS_BECAUSE_PG15_pg_walinspect_1.0_HAS_pg_get_wal_records_info_till_end_of_wal_AND_pg_get_wal_stats_till_end_of_wal_AND_UNDERSCORE_IS_A_WORD_CHARACTER"
+  - "THE_TWO_PG15_NAMES_COME_FROM_THE_PG15_DOCS_AND_WERE_NOT_RUN_ON_A_LIVE_PG15"
+  - "CORE_pg_get_wal_replay_pause_state_pg_get_wal_resource_managers_pg_get_wal_summarizer_state_STAY_ALLOWED_AND_ARE_PINNED_AS_CONTROLS"
+  - "NOT_DONE_pg_available_wal_summaries_AND_pg_wal_summary_contents_(CORE_PG17+)_LIST_CHANGED_BLOCKS_CLUSTER_WIDE_WITHOUT_ROW_DATA_AND_ARE_STILL_ALLOWED"
+  - "A_LIVE_CHECK_NEEDS_NO_DOCKER:_Postgres.app_initdb_INTO_/tmp_ON_A_HIGH_PORT_THEN_pg_ctl_stop_AND_REMOVE_THE_DIRECTORY"
+followups: []
+---
