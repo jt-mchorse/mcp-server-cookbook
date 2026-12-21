@@ -271,6 +271,25 @@ const FORBIDDEN_KEYWORDS_ANYWHERE = [
 //                      #258 swept only pg_catalog, and both families came out of
 //                      the contrib sweep that test/sqlGuard-volatile-catalog-
 //                      contrib.test.ts now keeps.
+//   PG_GET_WAL_RECORD* / — pg_walinspect's readers decode the cluster's WAL, and
+//   PG_GET_WAL_STATS* /  WAL is cluster-wide: a session connected to one
+//   PG_GET_WAL_BLOCK_INFO  database reads rows written in another. Measured on
+//                      Postgres 18.0 (pg_walinspect 1.1) under
+//                      default_transaction_read_only: a row inserted in a second
+//                      database was found from `postgres` in
+//                      pg_get_wal_block_info(...).block_data (#333). That is past
+//                      the schema surface describe_schema advertises, the same
+//                      class as pg_read_file on pg_wal/ (refused above), and the
+//                      functions need the same pg_read_server_files privilege.
+//                      Prefixes rather than the four PG17 names as whole words,
+//                      because PostgreSQL 15's pg_walinspect 1.0 also has
+//                      pg_get_wal_records_info_till_end_of_wal and
+//                      pg_get_wal_stats_till_end_of_wal, which whole words would
+//                      let through. Deliberately NOT a PG_GET_WAL_ prefix: the
+//                      core state readers pg_get_wal_replay_pause_state,
+//                      pg_get_wal_resource_managers and
+//                      pg_get_wal_summarizer_state return no WAL contents and
+//                      stay allowed.
 //   QUERY_TO_XML* /  — functions that EXECUTE a string argument as SQL (#254).
 //   TS_STAT /          stripStringLiterals blanks every string before the scan,
 //   TS_REWRITE /       so a forbidden call written inside one of these strings
@@ -332,6 +351,9 @@ const FORBIDDEN_FUNCTION_PREFIXES = [
   "AUTOPREWARM_",
   "HEAP_FORCE_",
   "PG_BUFFERCACHE_EVICT",
+  "PG_GET_WAL_RECORD",
+  "PG_GET_WAL_STATS",
+  "PG_GET_WAL_BLOCK_INFO",
   "QUERY_TO_XML",
   "TS_STAT",
   "TS_REWRITE",
